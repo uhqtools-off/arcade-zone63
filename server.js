@@ -1,10 +1,4 @@
 
-// ==========================================
-// ARCADE-ZONE - SERVEUR PRINCIPAL
-// Compatible Render
-// Fichiers à la racine : index.html, server.js, package.json
-// ==========================================
-
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
@@ -19,29 +13,23 @@ const io = new Server(server);
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
-
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'database.json');
-
 const SESSION_SECRET = process.env.SESSION_SECRET ||
-    (!IS_PRODUCTION ? 'dev-secret-change-this-before-deploying' : '');
-
+    (!IS_PRODUCTION ? 'dev-secret-change-this' : '');
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 
 if (!SESSION_SECRET || !ADMIN_PASSWORD) {
-    console.error('ERREUR : configure SESSION_SECRET et ADMIN_PASSWORD.');
+    console.error('Configure SESSION_SECRET et ADMIN_PASSWORD.');
     process.exit(1);
 }
 
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
-
 app.use(express.json({ limit: '2mb' }));
-app.use(express.urlencoded({ extended: false, limit: '2mb' }));
+app.use(express.urlencoded({ extended: false }));
 
-// ==========================================
-// SESSIONS ADMIN
-// ==========================================
+// ==================== SESSIONS ====================
 
 app.use(session({
     name: 'arcade.sid',
@@ -56,9 +44,7 @@ app.use(session({
     }
 }));
 
-// ==========================================
-// BASE DE DONNÉES
-// ==========================================
+// ==================== BASE DE DONNÉES ====================
 
 const emptyDatabase = () => ({
     games: [],
@@ -77,9 +63,7 @@ function loadDatabase() {
             );
         }
 
-        const data = JSON.parse(
-            fs.readFileSync(DB_FILE, 'utf8')
-        );
+        const data = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
 
         return {
             games: Array.isArray(data.games) ? data.games : [],
@@ -88,7 +72,6 @@ function loadDatabase() {
                 ? data.announcement
                 : ''
         };
-
     } catch (error) {
         console.error('Erreur base de données :', error);
         return emptyDatabase();
@@ -98,19 +81,17 @@ function loadDatabase() {
 let database = loadDatabase();
 
 function saveDatabase() {
-    const tempFile = DB_FILE + '.tmp';
+    const temporaryFile = DB_FILE + '.tmp';
 
     fs.writeFileSync(
-        tempFile,
+        temporaryFile,
         JSON.stringify(database, null, 2)
     );
 
-    fs.renameSync(tempFile, DB_FILE);
+    fs.renameSync(temporaryFile, DB_FILE);
 }
 
-// ==========================================
-// SÉCURITÉ
-// ==========================================
+// ==================== SÉCURITÉ ====================
 
 function sameOrigin(req, res, next) {
     const origin = req.get('origin');
@@ -133,7 +114,7 @@ function sameOrigin(req, res, next) {
 }
 
 function requireAdmin(req, res, next) {
-    if (req.session && req.session.isAdmin === true) {
+    if (req.session?.isAdmin === true) {
         return next();
     }
 
@@ -145,8 +126,7 @@ function requireAdmin(req, res, next) {
 const attempts = new Map();
 
 function loginRateLimit(req, res, next) {
-    const key = req.ip;
-    const entry = attempts.get(key);
+    const entry = attempts.get(req.ip);
 
     if (entry && entry.blockedUntil > Date.now()) {
         return res.status(429).json({
@@ -155,7 +135,7 @@ function loginRateLimit(req, res, next) {
     }
 
     if (entry && entry.blockedUntil <= Date.now()) {
-        attempts.delete(key);
+        attempts.delete(req.ip);
     }
 
     next();
@@ -174,13 +154,10 @@ function passwordIsValid(input) {
             .digest('hex')
     );
 
-    return expected.length === received.length &&
-        crypto.timingSafeEqual(expected, received);
+    return crypto.timingSafeEqual(expected, received);
 }
 
-// ==========================================
-// ROUTES PUBLIQUES
-// ==========================================
+// ==================== ROUTES PUBLIQUES ====================
 
 app.get('/health', (req, res) => {
     res.json({ status: 'ok' });
@@ -199,7 +176,7 @@ app.get('/api/announcement', (req, res) => {
 });
 
 app.get('/api/ads/random', (req, res) => {
-    if (!database.ads.length) {
+    if (database.ads.length === 0) {
         return res.json({ ad: null });
     }
 
@@ -210,19 +187,16 @@ app.get('/api/ads/random', (req, res) => {
     res.json({ ad });
 });
 
-// ==========================================
-// CONNEXION ADMIN
-// ==========================================
+// ==================== CONNEXION ADMIN ====================
 
 app.post(
     '/api/admin/login',
     sameOrigin,
     loginRateLimit,
     (req, res) => {
-        const password =
-            typeof req.body.password === 'string'
-                ? req.body.password
-                : '';
+        const password = typeof req.body.password === 'string'
+            ? req.body.password
+            : '';
 
         if (!passwordIsValid(password)) {
             const entry = attempts.get(req.ip) || {
@@ -249,7 +223,7 @@ app.post(
         req.session.regenerate(error => {
             if (error) {
                 return res.status(500).json({
-                    error: 'Impossible de créer la session.'
+                    error: 'Erreur de session.'
                 });
             }
 
@@ -291,9 +265,7 @@ app.post(
     }
 );
 
-// ==========================================
-// GESTION DES JEUX
-// ==========================================
+// ==================== GESTION DES JEUX ====================
 
 app.get('/api/admin/games', requireAdmin, (req, res) => {
     res.json({ games: database.games });
@@ -379,9 +351,7 @@ app.put(
             game.maintenance = body.maintenance;
         }
 
-        game.title = String(game.title || '')
-            .trim()
-            .slice(0, 100);
+        game.title = String(game.title || '').trim().slice(0, 100);
 
         if (!game.title) {
             return res.status(400).json({
@@ -390,13 +360,9 @@ app.put(
         }
 
         game.updatedAt = new Date().toISOString();
-
         saveDatabase();
 
-        res.json({
-            success: true,
-            game
-        });
+        res.json({ success: true, game });
     }
 );
 
@@ -417,18 +383,14 @@ app.patch(
 
         if (typeof req.body.maintenance !== 'boolean') {
             return res.status(400).json({
-                error: 'Valeur de maintenance invalide.'
+                error: 'Valeur invalide.'
             });
         }
 
         game.maintenance = req.body.maintenance;
-
         saveDatabase();
 
-        res.json({
-            success: true,
-            game
-        });
+        res.json({ success: true, game });
     }
 );
 
@@ -437,27 +399,24 @@ app.delete(
     sameOrigin,
     requireAdmin,
     (req, res) => {
-        const before = database.games.length;
+        const oldLength = database.games.length;
 
         database.games = database.games.filter(
             game => game.id !== req.params.id
         );
 
-        if (before === database.games.length) {
+        if (oldLength === database.games.length) {
             return res.status(404).json({
                 error: 'Jeu introuvable.'
             });
         }
 
         saveDatabase();
-
         res.json({ success: true });
     }
 );
 
-// ==========================================
-// ANNONCE
-// ==========================================
+// ==================== ANNONCE ====================
 
 app.get(
     '/api/admin/announcement',
@@ -498,24 +457,17 @@ app.delete(
     requireAdmin,
     (req, res) => {
         database.announcement = '';
-
         saveDatabase();
 
         res.json({ success: true });
     }
 );
 
-// ==========================================
-// PUBLICITÉS
-// ==========================================
+// ==================== PUBLICITÉS ====================
 
-app.get(
-    '/api/admin/ads',
-    requireAdmin,
-    (req, res) => {
-        res.json({ ads: database.ads });
-    }
-);
+app.get('/api/admin/ads', requireAdmin, (req, res) => {
+    res.json({ ads: database.ads });
+});
 
 app.post(
     '/api/admin/ads',
@@ -529,7 +481,7 @@ app.post(
             !body.title.trim()
         ) {
             return res.status(400).json({
-                error: 'Le titre de la publicité est obligatoire.'
+                error: 'Le titre est obligatoire.'
             });
         }
 
@@ -562,243 +514,73 @@ app.delete(
     sameOrigin,
     requireAdmin,
     (req, res) => {
-        const before = database.ads.length;
+        const oldLength = database.ads.length;
 
         database.ads = database.ads.filter(
             ad => ad.id !== req.params.id
         );
 
-        if (before === database.ads.length) {
+        if (oldLength === database.ads.length) {
             return res.status(404).json({
                 error: 'Publicité introuvable.'
             });
         }
 
         saveDatabase();
-
         res.json({ success: true });
     }
 );
 
-// ==========================================
-// INTERFACE ADMIN INTÉGRÉE
-// Aucun fichier admin.html nécessaire
-// ==========================================
+// ==================== PAGE ADMIN ====================
+// Le HTML est intégré ici : aucun admin.html nécessaire.
 
-const ADMIN_PAGE = `<!doctype html>
+const ADMIN_PAGE = `<!DOCTYPE html>
 <html lang="fr">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Arcade-Zone | Administration</title>
-
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arcade-Zone | Admin</title>
 <style>
-:root {
-    color-scheme: dark;
-    --bg: #090811;
-    --panel: #151322;
-    --purple: #8b5cf6;
-    --text: #f4f0ff;
-    --muted: #aaa2bd;
-    --line: #302944;
-}
-
-* {
-    box-sizing: border-box;
-}
-
-body {
-    margin: 0;
-    background:
-        radial-gradient(circle at 20% 0%, #24163d, transparent 38%),
-        var(--bg);
-    color: var(--text);
-    font: 15px Arial, sans-serif;
-    min-height: 100vh;
-}
-
-.wrap {
-    max-width: 1100px;
-    margin: auto;
-    padding: 28px 18px;
-}
-
-.top {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 24px;
-}
-
-.brand {
-    font-size: 23px;
-    font-weight: 800;
-}
-
-.brand span {
-    color: #b69aff;
-}
-
-.card {
-    background: rgba(21,19,34,.96);
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    padding: 22px;
-    margin-bottom: 18px;
-}
-
-.login {
-    max-width: 430px;
-    margin: 9vh auto;
-}
-
-.hidden {
-    display: none !important;
-}
-
-h1 {
-    font-size: 25px;
-    margin: 0 0 8px;
-}
-
-h2 {
-    font-size: 19px;
-    margin: 0 0 16px;
-}
-
-.muted {
-    color: var(--muted);
-}
-
-label {
-    display: block;
-    margin: 13px 0 6px;
-}
-
-input, textarea {
-    width: 100%;
-    padding: 12px;
-    border-radius: 9px;
-    border: 1px solid var(--line);
-    background: #0d0b16;
-    color: white;
-    font: inherit;
-}
-
-textarea {
-    min-height: 100px;
-    resize: vertical;
-}
-
-textarea.code {
-    font-family: Consolas, monospace;
-    min-height: 130px;
-}
-
-button {
-    border: 0;
-    border-radius: 9px;
-    padding: 11px 15px;
-    background: var(--purple);
-    color: white;
-    font-weight: 700;
-    cursor: pointer;
-}
-
-button.secondary {
-    background: #302944;
-}
-
-button.danger {
-    background: #8f2638;
-}
-
-.row {
-    display: flex;
-    gap: 10px;
-    flex-wrap: wrap;
-}
-
-.row > * {
-    flex: 1;
-}
-
-.tabs {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    margin-bottom: 18px;
-}
-
-.tab.active {
-    background: #a78bfa;
-    color: #170e2b;
-}
-
-.item {
-    border: 1px solid var(--line);
-    background: #100e1a;
-    border-radius: 12px;
-    padding: 14px;
-    margin: 10px 0;
-}
-
-.itemhead {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    align-items: center;
-}
-
-.status {
-    font-size: 12px;
-    color: #c4b5fd;
-}
-
-.msg {
-    min-height: 22px;
-    margin-top: 12px;
-    color: #fca5a5;
-}
-
-.msg.ok {
-    color: #86efac;
-}
-
-.small {
-    font-size: 13px;
-}
-
-.grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-}
-
-@media(max-width:650px) {
-    .grid {
-        grid-template-columns: 1fr;
-    }
-
-    .top {
-        align-items: flex-start;
-        flex-direction: column;
-    }
-}
+*{box-sizing:border-box}
+body{margin:0;background:#090811;color:#f4f0ff;font:15px Arial,sans-serif}
+.wrap{max-width:1100px;margin:auto;padding:28px 18px}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px}
+.brand{font-size:23px;font-weight:bold}
+.brand span{color:#a78bfa}
+.card{background:#151322;border:1px solid #302944;border-radius:15px;padding:22px;margin-bottom:18px}
+.login{max-width:430px;margin:9vh auto}
+.hidden{display:none!important}
+h1{font-size:25px;margin:0 0 8px}
+h2{font-size:19px}
+.muted{color:#aaa2bd}
+label{display:block;margin:13px 0 6px}
+input,textarea{width:100%;padding:12px;border-radius:9px;border:1px solid #302944;background:#0d0b16;color:white;font:inherit}
+textarea{min-height:100px;resize:vertical}
+textarea.code{font-family:Consolas,monospace;min-height:130px}
+button{border:0;border-radius:9px;padding:11px 15px;background:#8b5cf6;color:white;font-weight:bold;cursor:pointer}
+button.secondary{background:#302944}
+button.danger{background:#8f2638}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row>*{flex:1}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+.tab.active{background:#a78bfa;color:#170e2b}
+.item{border:1px solid #302944;background:#100e1a;border-radius:12px;padding:14px;margin:10px 0}
+.itemhead{display:flex;justify-content:space-between;gap:12px;align-items:center}
+.status{font-size:12px;color:#c4b5fd}
+.msg{min-height:22px;margin-top:12px;color:#fca5a5}
+.msg.ok{color:#86efac}
+.small{font-size:13px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+a{color:#c4b5fd}
+@media(max-width:650px){.grid{grid-template-columns:1fr}.top{align-items:flex-start;flex-direction:column}}
 </style>
 </head>
-
 <body>
 <main class="wrap">
 
 <div class="top">
-    <div class="brand">
-        ARCADE<span>-ZONE</span>
-        <small class="muted">/ ADMIN</small>
-    </div>
-
-    <a href="/" class="muted">← Retour au site</a>
+    <div class="brand">ARCADE<span>-ZONE</span> / ADMIN</div>
+    <a href="/">Retour au site</a>
 </div>
 
 <section id="login" class="card login">
@@ -807,16 +589,8 @@ button.danger {
 
     <form id="loginForm">
         <label>Mot de passe administrateur</label>
-        <input
-            id="password"
-            type="password"
-            autocomplete="current-password"
-            required
-        >
-
-        <p>
-            <button type="submit">Se connecter</button>
-        </p>
+        <input id="password" type="password" required>
+        <p><button type="submit">Se connecter</button></p>
     </form>
 
     <div id="loginMsg" class="msg"></div>
@@ -830,10 +604,7 @@ button.danger {
                 <h1>Tableau de bord</h1>
                 <p class="muted">Gestion d'Arcade-Zone</p>
             </div>
-
-            <button id="logout" class="secondary">
-                Déconnexion
-            </button>
+            <button id="logout" class="secondary">Déconnexion</button>
         </div>
     </div>
 
@@ -844,17 +615,14 @@ button.danger {
     </div>
 
     <section id="tab-games" class="card">
-
         <h2>Ajouter un jeu</h2>
 
         <form id="gameForm">
-
             <div class="grid">
                 <div>
                     <label>Nom du jeu *</label>
                     <input name="title" required maxlength="100">
                 </div>
-
                 <div>
                     <label>Catégorie</label>
                     <input name="category" placeholder="Arcade, réflexion...">
@@ -864,10 +632,10 @@ button.danger {
             <label>Description</label>
             <textarea name="description"></textarea>
 
-            <label>URL de l'image de couverture</label>
+            <label>URL de couverture (facultatif)</label>
             <input name="cover" placeholder="https://...">
 
-            <label>Code HTML du jeu</label>
+            <label>HTML du jeu</label>
             <textarea class="code" name="html"></textarea>
 
             <label>CSS</label>
@@ -876,42 +644,26 @@ button.danger {
             <label>JavaScript</label>
             <textarea class="code" name="js"></textarea>
 
-            <p>
-                <button type="submit">Ajouter le jeu</button>
-            </p>
+            <p><button type="submit">Ajouter le jeu</button></p>
         </form>
 
         <h2>Jeux enregistrés</h2>
         <div id="gamesList" class="muted">Chargement...</div>
-
     </section>
 
     <section id="tab-announcement" class="card hidden">
-
         <h2>Annonce du site</h2>
-
-        <p class="muted">
-            Gère ici le texte de ton annonce.
-        </p>
-
-        <textarea
-            id="announcement"
-            placeholder="Écris ton annonce..."
-        ></textarea>
-
+        <textarea id="announcement" placeholder="Écris ton annonce..."></textarea>
         <p class="row">
-            <button id="saveAnnouncement">Publier l'annonce</button>
+            <button id="saveAnnouncement">Publier</button>
             <button id="deleteAnnouncement" class="danger">Supprimer</button>
         </p>
-
     </section>
 
     <section id="tab-ads" class="card hidden">
-
         <h2>Ajouter une publicité</h2>
 
         <form id="adForm">
-
             <label>Titre *</label>
             <input name="title" required>
 
@@ -924,26 +676,19 @@ button.danger {
             <label>Lien au clic</label>
             <input name="link" placeholder="https://...">
 
-            <p>
-                <button type="submit">Ajouter la publicité</button>
-            </p>
+            <p><button type="submit">Ajouter la publicité</button></p>
         </form>
 
         <h2>Publicités enregistrées</h2>
         <div id="adsList" class="muted">Chargement...</div>
-
     </section>
 
     <div id="dashMsg" class="msg"></div>
-
 </section>
 </main>
 
 <script>
 const $ = selector => document.querySelector(selector);
-
-const loginBox = $('#login');
-const dash = $('#dashboard');
 
 async function api(url, options = {}) {
     const response = await fetch(url, {
@@ -968,100 +713,90 @@ async function api(url, options = {}) {
     return data;
 }
 
-function message(text, ok = false) {
-    const el = $('#dashMsg');
-    el.textContent = text;
-    el.className = 'msg' + (ok ? ' ok' : '');
-}
-
 function esc(value) {
-    return String(value ?? '').replace(/[&<>"']/g, c => ({
+    return String(value ?? '').replace(/[&<>"']/g, char => ({
         '&': '&amp;',
         '<': '&lt;',
         '>': '&gt;',
         '"': '&quot;',
         "'": '&#39;'
-    }[c]));
+    }[char]));
+}
+
+function message(text, success = false) {
+    const element = $('#dashMsg');
+    element.textContent = text;
+    element.className = 'msg' + (success ? ' ok' : '');
 }
 
 async function loadGames() {
-    const { games } = await api('/api/admin/games');
+    const result = await api('/api/admin/games');
+    const games = result.games;
 
-    $('#gamesList').innerHTML = games.length
-        ? games.map(g => `
-            <div class="item">
-                <div class="itemhead">
-                    <strong>${esc(g.title)}</strong>
-                    <span class="status">
-                        ${g.maintenance ? 'En maintenance' : 'Publié'}
-                    </span>
-                </div>
+    if (!games.length) {
+        $('#gamesList').textContent = 'Aucun jeu ajouté.';
+        return;
+    }
 
-                <p class="muted small">
-                    ${esc(g.category || 'Autre')} ·
-                    ${esc(g.description || '')}
-                </p>
-
-                <div class="row">
-                    <button
-                        class="secondary"
-                        data-maint="${g.id}"
-                        data-value="${!g.maintenance}"
-                    >
-                        ${g.maintenance
-                            ? 'Remettre en ligne'
-                            : 'Mettre en maintenance'}
-                    </button>
-
-                    <button
-                        class="danger"
-                        data-delete-game="${g.id}"
-                    >
-                        Supprimer
-                    </button>
-                </div>
-            </div>
-        `).join('')
-        : 'Aucun jeu ajouté.';
+    $('#gamesList').innerHTML = games.map(game =>
+        '<div class="item">' +
+            '<div class="itemhead">' +
+                '<strong>' + esc(game.title) + '</strong>' +
+                '<span class="status">' +
+                    (game.maintenance ? 'En maintenance' : 'Publié') +
+                '</span>' +
+            '</div>' +
+            '<p class="muted small">' +
+                esc(game.category || 'Autre') + ' · ' +
+                esc(game.description || '') +
+            '</p>' +
+            '<div class="row">' +
+                '<button class="secondary" data-maint="' +
+                    esc(game.id) + '" data-value="' +
+                    (!game.maintenance) + '">' +
+                    (game.maintenance ? 'Remettre en ligne' : 'Maintenance') +
+                '</button>' +
+                '<button class="danger" data-delete-game="' +
+                    esc(game.id) + '">Supprimer</button>' +
+            '</div>' +
+        '</div>'
+    ).join('');
 }
 
 async function loadAds() {
-    const { ads } = await api('/api/admin/ads');
+    const result = await api('/api/admin/ads');
+    const ads = result.ads;
 
-    $('#adsList').innerHTML = ads.length
-        ? ads.map(a => `
-            <div class="item">
-                <div class="itemhead">
-                    <strong>${esc(a.title)}</strong>
+    if (!ads.length) {
+        $('#adsList').textContent = 'Aucune publicité.';
+        return;
+    }
 
-                    <button
-                        class="danger"
-                        data-delete-ad="${a.id}"
-                    >
-                        Supprimer
-                    </button>
-                </div>
-
-                <p class="muted small">${esc(a.text || '')}</p>
-            </div>
-        `).join('')
-        : 'Aucune publicité.';
+    $('#adsList').innerHTML = ads.map(ad =>
+        '<div class="item">' +
+            '<div class="itemhead">' +
+                '<strong>' + esc(ad.title) + '</strong>' +
+                '<button class="danger" data-delete-ad="' +
+                    esc(ad.id) + '">Supprimer</button>' +
+            '</div>' +
+            '<p class="muted small">' + esc(ad.text || '') + '</p>' +
+        '</div>'
+    ).join('');
 }
 
 async function loadAll() {
-    const [announcement] = await Promise.all([
+    const results = await Promise.all([
         api('/api/admin/announcement'),
         loadGames(),
         loadAds()
     ]);
 
-    $('#announcement').value =
-        announcement.announcement || '';
+    $('#announcement').value = results[0].announcement || '';
 }
 
 async function showDashboard() {
-    loginBox.classList.add('hidden');
-    dash.classList.remove('hidden');
+    $('#login').classList.add('hidden');
+    $('#dashboard').classList.remove('hidden');
 
     try {
         await loadAll();
@@ -1070,7 +805,7 @@ async function showDashboard() {
     }
 }
 
-async function check() {
+async function checkSession() {
     try {
         const result = await api('/api/admin/check');
 
@@ -1080,7 +815,7 @@ async function check() {
     } catch {}
 }
 
-// CONNEXION
+// Connexion
 
 $('#loginForm').addEventListener('submit', async event => {
     event.preventDefault();
@@ -1096,7 +831,6 @@ $('#loginForm').addEventListener('submit', async event => {
         });
 
         $('#password').value = '';
-
         await showDashboard();
 
     } catch (error) {
@@ -1104,7 +838,7 @@ $('#loginForm').addEventListener('submit', async event => {
     }
 });
 
-// DÉCONNEXION
+// Déconnexion
 
 $('#logout').addEventListener('click', async () => {
     try {
@@ -1112,19 +846,18 @@ $('#logout').addEventListener('click', async () => {
             method: 'POST'
         });
 
-        dash.classList.add('hidden');
-        loginBox.classList.remove('hidden');
+        $('#dashboard').classList.add('hidden');
+        $('#login').classList.remove('hidden');
 
     } catch (error) {
         message(error.message);
     }
 });
 
-// ONGLETS
+// Onglets
 
 document.querySelectorAll('.tab').forEach(button => {
     button.addEventListener('click', () => {
-
         document.querySelectorAll('.tab').forEach(tab => {
             tab.classList.toggle('active', tab === button);
         });
@@ -1138,7 +871,7 @@ document.querySelectorAll('.tab').forEach(button => {
     });
 });
 
-// AJOUTER UN JEU
+// Ajouter un jeu
 
 $('#gameForm').addEventListener('submit', async event => {
     event.preventDefault();
@@ -1154,9 +887,7 @@ $('#gameForm').addEventListener('submit', async event => {
         });
 
         event.target.reset();
-
         await loadGames();
-
         message('Jeu ajouté.', true);
 
     } catch (error) {
@@ -1164,7 +895,7 @@ $('#gameForm').addEventListener('submit', async event => {
     }
 });
 
-// AJOUTER UNE PUBLICITÉ
+// Ajouter une publicité
 
 $('#adForm').addEventListener('submit', async event => {
     event.preventDefault();
@@ -1180,9 +911,7 @@ $('#adForm').addEventListener('submit', async event => {
         });
 
         event.target.reset();
-
         await loadAds();
-
         message('Publicité ajoutée.', true);
 
     } catch (error) {
@@ -1190,7 +919,7 @@ $('#adForm').addEventListener('submit', async event => {
     }
 });
 
-// ANNONCE
+// Annonce
 
 $('#saveAnnouncement').addEventListener('click', async () => {
     try {
@@ -1215,7 +944,6 @@ $('#deleteAnnouncement').addEventListener('click', async () => {
         });
 
         $('#announcement').value = '';
-
         message('Annonce supprimée.', true);
 
     } catch (error) {
@@ -1223,16 +951,14 @@ $('#deleteAnnouncement').addEventListener('click', async () => {
     }
 });
 
-// SUPPRESSIONS ET MAINTENANCE
+// Maintenance et suppressions
 
 document.addEventListener('click', async event => {
-
     const maintenance = event.target.closest('[data-maint]');
     const deleteGame = event.target.closest('[data-delete-game]');
     const deleteAd = event.target.closest('[data-delete-ad]');
 
     try {
-
         if (maintenance) {
             await api(
                 '/api/admin/games/' +
@@ -1248,31 +974,26 @@ document.addEventListener('click', async event => {
             );
 
             await loadGames();
-
             message('Statut modifié.', true);
         }
 
         if (deleteGame && confirm('Supprimer ce jeu ?')) {
             await api(
-                '/api/admin/games/' +
-                deleteGame.dataset.deleteGame,
+                '/api/admin/games/' + deleteGame.dataset.deleteGame,
                 { method: 'DELETE' }
             );
 
             await loadGames();
-
             message('Jeu supprimé.', true);
         }
 
         if (deleteAd && confirm('Supprimer cette publicité ?')) {
             await api(
-                '/api/admin/ads/' +
-                deleteAd.dataset.deleteAd,
+                '/api/admin/ads/' + deleteAd.dataset.deleteAd,
                 { method: 'DELETE' }
             );
 
             await loadAds();
-
             message('Publicité supprimée.', true);
         }
 
@@ -1281,18 +1002,12 @@ document.addEventListener('click', async event => {
     }
 });
 
-check();
+checkSession();
 </script>
-
 </body>
 </html>`;
 
-// ==========================================
-// PAGES DU SITE
-// ==========================================
-
-// IMPORTANT : /admin utilise directement ADMIN_PAGE.
-// Aucun fichier admin.html n'est nécessaire.
+// ==================== PAGES DU SITE ====================
 
 app.get('/admin', (req, res) => {
     res.status(200).type('html').send(ADMIN_PAGE);
@@ -1302,7 +1017,7 @@ app.get('/', (req, res) => {
     res.sendFile(path.join(__dirname, 'index.html'));
 });
 
-// Empêcher l'accès direct à certains fichiers internes.
+// Protéger les fichiers internes
 
 app.use((req, res, next) => {
     const blocked = new Set([
@@ -1330,12 +1045,9 @@ app.use((req, res) => {
     res.status(404).send('Page introuvable.');
 });
 
-// ==========================================
-// MULTIJOUEUR
-// ==========================================
+// ==================== MULTIJOUEUR ====================
 
 const rooms = new Map();
-
 const ALLOWED_GAMES = new Set([
     'boxing',
     'slide',
@@ -1344,7 +1056,6 @@ const ALLOWED_GAMES = new Set([
 
 function makeCode() {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
     let code;
 
     do {
@@ -1358,9 +1069,7 @@ function makeCode() {
 }
 
 function cleanName(value, fallback) {
-    if (typeof value !== 'string') {
-        return fallback;
-    }
+    if (typeof value !== 'string') return fallback;
 
     return value
         .trim()
@@ -1377,17 +1086,12 @@ function roomPayload(room) {
 
 function hasWinningLine(board) {
     const lines = [
-        [0, 1, 2],
-        [3, 4, 5],
-        [6, 7, 8],
-        [0, 3, 6],
-        [1, 4, 7],
-        [2, 5, 8],
-        [0, 4, 8],
-        [2, 4, 6]
+        [0,1,2], [3,4,5], [6,7,8],
+        [0,3,6], [1,4,7], [2,5,8],
+        [0,4,8], [2,4,6]
     ];
 
-    return lines.some(([a, b, c]) =>
+    return lines.some(([a,b,c]) =>
         board[a] &&
         board[a] === board[b] &&
         board[a] === board[c]
@@ -1396,10 +1100,7 @@ function hasWinningLine(board) {
 
 io.on('connection', socket => {
 
-    // CRÉER UN SALON
-
     socket.on('create-room', (payload = {}) => {
-
         const game = payload.game;
 
         if (!ALLOWED_GAMES.has(game)) {
@@ -1422,7 +1123,6 @@ io.on('connection', socket => {
         };
 
         rooms.set(code, room);
-
         socket.join(code);
         socket.data.room = code;
         socket.data.playerIndex = 0;
@@ -1430,10 +1130,7 @@ io.on('connection', socket => {
         socket.emit('room-created', { code });
     });
 
-    // REJOINDRE UN SALON
-
     socket.on('join-room', (payload = {}) => {
-
         const code = typeof payload.code === 'string'
             ? payload.code.trim().toUpperCase()
             : '';
@@ -1441,17 +1138,11 @@ io.on('connection', socket => {
         const room = rooms.get(code);
 
         if (!room) {
-            return socket.emit(
-                'room-error',
-                'Code de salon introuvable.'
-            );
+            return socket.emit('room-error', 'Code introuvable.');
         }
 
         if (room.players.length >= 2) {
-            return socket.emit(
-                'room-error',
-                'Ce salon est déjà complet.'
-            );
+            return socket.emit('room-error', 'Salon complet.');
         }
 
         room.players.push({
@@ -1470,33 +1161,28 @@ io.on('connection', socket => {
             .emit('player-joined', roomPayload(room));
     });
 
-    // COUP DE MORPION
-
     socket.on('morpion-move', (payload = {}) => {
-
         const room = rooms.get(socket.data.room);
         const index = payload.index;
 
-        if (!room || room.game !== 'morpion' || room.resetTimer) {
-            return;
-        }
+        if (
+            !room ||
+            room.game !== 'morpion' ||
+            room.resetTimer
+        ) return;
 
         if (
             !Number.isInteger(index) ||
             index < 0 ||
             index > 8
-        ) {
-            return;
-        }
+        ) return;
 
         const playerIndex = socket.data.playerIndex;
 
         if (
             playerIndex !== room.turn ||
             room.board[index] !== null
-        ) {
-            return;
-        }
+        ) return;
 
         room.board[index] = playerIndex === 0 ? 'X' : 'O';
 
@@ -1520,7 +1206,6 @@ io.on('connection', socket => {
             });
 
             room.resetTimer = setTimeout(() => {
-
                 room.board = Array(9).fill(null);
                 room.turn = 0;
                 room.resetTimer = null;
@@ -1530,11 +1215,9 @@ io.on('connection', socket => {
                     turn: room.turn,
                     scores: room.scores
                 });
-
             }, won ? 1800 : 1500);
 
         } else {
-
             room.turn = 1 - room.turn;
 
             io.to(room.code).emit('morpion-update', {
@@ -1545,10 +1228,7 @@ io.on('connection', socket => {
         }
     });
 
-    // DÉCONNEXION
-
     socket.on('disconnect', () => {
-
         const code = socket.data.room;
         const room = rooms.get(code);
 
@@ -1560,25 +1240,20 @@ io.on('connection', socket => {
 
         io.to(code).emit(
             'room-error',
-            'Un joueur a quitté le salon. Reviens à l’accueil pour recommencer.'
+            'Un joueur a quitté le salon.'
         );
 
         rooms.delete(code);
     });
-
 });
 
-// ==========================================
-// DÉMARRAGE
-// ==========================================
+// ==================== DÉMARRAGE ====================
 
 server.listen(PORT, '0.0.0.0', () => {
-
     console.log('================================');
     console.log('ARCADE-ZONE EST EN LIGNE');
     console.log('Port : ' + PORT);
     console.log('Administration : /admin');
     console.log('Base de données : ' + DB_FILE);
     console.log('================================');
-
 });

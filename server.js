@@ -1,3 +1,10 @@
+// ==========================================
+// ARCADE-ZONE - SERVER.JS
+// ==========================================
+
+try {
+    require("dotenv").config();
+} catch (error) {}
 
 const express = require("express");
 const http = require("http");
@@ -12,397 +19,598 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 
-app.set("trust proxy", 1);
-app.use(express.json({ limit: "2mb" }));
-app.use(express.urlencoded({ extended: true }));
-
-// Configuration
 const PORT = process.env.PORT || 3000;
-const SESSION_SECRET = process.env.SESSION_SECRET;
-const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH;
+const isProduction = process.env.NODE_ENV === "production";
 
-// Stockage des données
+const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
-const DATA_FILE = path.join(DATA_DIR, "database.json");
+const DB_FILE = path.join(DATA_DIR, "database.json");
 
-if (!SESSION_SECRET || !ADMIN_PASSWORD_HASH) {
-    console.error("ERREUR : SESSION_SECRET et ADMIN_PASSWORD_HASH sont obligatoires.");
+const SESSION_SECRET = process.env.SESSION_SECRET;
+
+if (isProduction && !SESSION_SECRET) {
+    console.error("SESSION_SECRET manquant !");
     process.exit(1);
 }
 
-fs.mkdirSync(DATA_DIR, { recursive: true });
+if (!fs.existsSync(PUBLIC_DIR)) {
+    console.error("Le dossier public est introuvable !");
+    process.exit(1);
+}
+
+if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+
+// ==========================================
+// BASE DE DONNÉES
+// ==========================================
+
+const emptyDatabase = {
+    games: [],
+    ads: [],
+    announcement: ""
+};
 
 function loadDatabase() {
     try {
-        if (fs.existsSync(DATA_FILE)) {
-            return JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
+        if (!fs.existsSync(DB_FILE)) {
+            fs.writeFileSync(
+                DB_FILE,
+                JSON.stringify(emptyDatabase, null, 2)
+            );
         }
-    } catch (error) {
-        console.error("Erreur lecture database :", error);
-    }
 
-    return {
-        games: [],
-        ads: [],
-        announcement: ""
-    };
+        const data = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
+
+        return {
+            games: Array.isArray(data.games) ? data.games : [],
+            ads: Array.isArray(data.ads) ? data.ads : [],
+            announcement:
+                typeof data.announcement === "string"
+                    ? data.announcement
+                    : ""
+        };
+
+    } catch (error) {
+        console.error("Erreur base de données :", error);
+        return { ...emptyDatabase };
+    }
 }
 
 let database = loadDatabase();
 
 function saveDatabase() {
-    const temporaryFile = DATA_FILE + ".tmp";
-    fs.writeFileSync(temporaryFile, JSON.stringify(database, null, 2));
-    fs.renameSync(temporaryFile, DATA_FILE);
+    const tempFile = DB_FILE + ".tmp";
+
+    fs.writeFileSync(
+        tempFile,
+        JSON.stringify(database, null, 2)
+    );
+
+    fs.renameSync(tempFile, DB_FILE);
 }
 
-// Sessions administrateur
+// ==========================================
+// MIDDLEWARES
+// ==========================================
+
+app.disable("x-powered-by");
+
+app.use(express.json({ limit: "2mb" }));
+app.use(express.urlencoded({ extended: false }));
+
 app.use(session({
-    name: "arcade_admin",
-    secret: SESSION_SECRET,
+    name: "arcade.sid",
+    secret: SESSION_SECRET || "arcade-zone-local-secret",
     resave: false,
     saveUninitialized: false,
     cookie: {
         httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "strict",
-        maxAge: 1000 * 60 * 60 * 4
+        secure: isProduction,
+        sameSite: "lax",
+        maxAge: 1000 * 60 * 60 * 8
     }
 }));
 
-// Limitation simple des tentatives de connexion
-const loginAttempts = new Map();
-
-function adminOnly(req, res, next) {
-    if (!req.session || req.session.admin !== true) {
-        return res.status(401).json({ error: "Connexion administrateur requise." });
-    }
-    next();
-}
-
-function checkOrigin(req, res, next) {
+function sameOrigin(req, res, next) {
     const origin = req.get("origin");
 
     if (!origin) return next();
 
     try {
-        const originHost = new URL(origin).host;
-        if (originHost !== req.get("host")) {
-            return res.status(403).json({ error: "Origine refusée." });
+        if (new URL(origin).host !== req.get("host")) {
+            return res.status(403).json({
+                error: "Origine refusée."
+            });
         }
     } catch {
-        return res.status(403).json({ error: "Origine invalide." });
+        return res.status(403).json({
+            error: "Origine invalide."
+        });
     }
 
     next();
 }
 
-function cleanText(value, max = 250) {
-    return typeof value === "string" ? value.trim().slice(0, max) : "";
-}
-
-function validHttpUrl(value) {
-    if (!value) return true;
-    try {
-        const url = new URL(value);
-        return url.protocol === "https:" || url.protocol === "http:";
-    } catch {
-        return false;
+function requireAdmin(req, res, next) {
+    if (req.session?.isAdmin === true) {
+        return next();
     }
+
+    return res.status(401).json({
+        error: "Connexion administrateur requise."
+    });
 }
 
-// Page d'administration
-app.get("/admin", (_req, res) => {
-    res.sendFile(path.join(__dirname, "admin.html"));
+// ==========================================
+// LIMITATION CONNEXION ADMIN
+// ==========================================
+
+const loginAttempts = new Map();
+
+function loginRateLimit(req, res, next) {
+    const ip = req.ip;
+    const entry = loginAttempts.get(ip);
+
+    if (entry && entry.blockedUntil > Date.now()) {
+        return res.status(429).json({
+            error: "Trop de tentatives. Réessaie dans quelques minutes."
+        });
+    }
+
+    if (entry && entry.blockedUntil <= Date.now()) {
+        loginAttempts.delete(ip);
+    }
+
+    next();
+}
+
+// ==========================================
+// ROUTES PUBLIQUES
+// ==========================================
+
+app.get("/health", (req, res) => {
+    res.json({ ok: true });
 });
 
-// Connexion
-app.post("/api/admin/login", checkOrigin, async (req, res) => {
-    const ip = req.ip;
-    const attempts = loginAttempts.get(ip) || { count: 0, until: 0 };
-
-    if (Date.now() < attempts.until) {
-        return res.status(429).json({ error: "Trop de tentatives. Réessaie dans quelques minutes." });
-    }
-
-    const password = req.body.password;
-
-    if (typeof password !== "string" || password.length > 200) {
-        return res.status(400).json({ error: "Mot de passe invalide." });
-    }
-
-    let valid = false;
-
-    try {
-        valid = await bcrypt.compare(password, ADMIN_PASSWORD_HASH);
-    } catch {
-        console.error("Erreur de vérification du mot de passe admin.");
-    }
-
-    if (!valid) {
-        attempts.count++;
-        if (attempts.count >= 5) {
-            attempts.count = 0;
-            attempts.until = Date.now() + 5 * 60 * 1000;
-        }
-        loginAttempts.set(ip, attempts);
-        return res.status(401).json({ error: "Mot de passe incorrect." });
-    }
-
-    loginAttempts.delete(ip);
-
-    req.session.regenerate(error => {
-        if (error) {
-            return res.status(500).json({ error: "Impossible de créer la session." });
-        }
-
-        req.session.admin = true;
-        res.json({ success: true });
+app.get("/api/games", (req, res) => {
+    res.json({
+        games: database.games.filter(game => !game.maintenance)
     });
 });
+
+app.get("/api/announcement", (req, res) => {
+    res.json({
+        announcement: database.announcement
+    });
+});
+
+app.get("/api/ads/random", (req, res) => {
+    if (database.ads.length === 0) {
+        return res.json({ ad: null });
+    }
+
+    const ad = database.ads[
+        Math.floor(Math.random() * database.ads.length)
+    ];
+
+    res.json({ ad });
+});
+
+// ==========================================
+// CONNEXION ADMIN
+// ==========================================
+
+app.post(
+    "/api/admin/login",
+    sameOrigin,
+    loginRateLimit,
+    async (req, res) => {
+        const password =
+            typeof req.body.password === "string"
+                ? req.body.password
+                : "";
+
+        const passwordHash = process.env.ADMIN_PASSWORD_HASH;
+
+        if (!passwordHash) {
+            return res.status(503).json({
+                error: "ADMIN_PASSWORD_HASH non configuré."
+            });
+        }
+
+        let valid = false;
+
+        try {
+            valid = await bcrypt.compare(password, passwordHash);
+        } catch (error) {
+            console.error(error);
+        }
+
+        if (!valid) {
+            const ip = req.ip;
+
+            const entry = loginAttempts.get(ip) || {
+                count: 0,
+                blockedUntil: 0
+            };
+
+            entry.count++;
+
+            if (entry.count >= 5) {
+                entry.count = 0;
+                entry.blockedUntil = Date.now() + 5 * 60 * 1000;
+            }
+
+            loginAttempts.set(ip, entry);
+
+            return res.status(401).json({
+                error: "Mot de passe incorrect."
+            });
+        }
+
+        loginAttempts.delete(req.ip);
+
+        req.session.regenerate(error => {
+            if (error) {
+                return res.status(500).json({
+                    error: "Erreur de session."
+                });
+            }
+
+            req.session.isAdmin = true;
+
+            req.session.save(error => {
+                if (error) {
+                    return res.status(500).json({
+                        error: "Impossible de sauvegarder la session."
+                    });
+                }
+
+                res.json({ success: true });
+            });
+        });
+    }
+);
 
 app.get("/api/admin/check", (req, res) => {
-    res.json({ authenticated: req.session?.admin === true });
+    res.json({
+        authenticated: req.session?.isAdmin === true
+    });
 });
 
-app.post("/api/admin/logout", checkOrigin, adminOnly, (req, res) => {
+app.post("/api/admin/logout", sameOrigin, (req, res) => {
     req.session.destroy(() => {
-        res.clearCookie("arcade_admin");
+        res.clearCookie("arcade.sid");
         res.json({ success: true });
     });
 });
 
-// Jeux publics
-app.get("/api/games", (_req, res) => {
-    const games = database.games
-        .filter(game => !game.maintenance)
-        .map(({ id, name, category, description, cover }) => ({
-            id, name, category, description, cover
-        }));
+// ==========================================
+// ADMIN - JEUX
+// ==========================================
 
-    res.json(games);
+app.get("/api/admin/games", requireAdmin, (req, res) => {
+    res.json({ games: database.games });
 });
 
-app.get("/api/games/:id", (req, res) => {
-    const game = database.games.find(item => item.id === req.params.id);
+app.post(
+    "/api/admin/games",
+    sameOrigin,
+    requireAdmin,
+    (req, res) => {
+        const body = req.body || {};
 
-    if (!game || game.maintenance) {
-        return res.status(404).json({ error: "Jeu introuvable ou en maintenance." });
-    }
-
-    res.json(game);
-});
-
-// Gestion admin des jeux
-app.get("/api/admin/games", adminOnly, (_req, res) => {
-    res.json(database.games);
-});
-
-app.post("/api/admin/games", checkOrigin, adminOnly, (req, res) => {
-    const { name, html, css, js, cover, category, description } = req.body;
-
-    if (!cleanText(name, 60) || typeof html !== "string" || !html.trim()) {
-        return res.status(400).json({ error: "Nom et code HTML obligatoires." });
-    }
-
-    if (html.length > 500000 || (css || "").length > 300000 || (js || "").length > 300000) {
-        return res.status(413).json({ error: "Le code du jeu est trop volumineux." });
-    }
-
-    if (!validHttpUrl(cover)) {
-        return res.status(400).json({ error: "URL de couverture invalide." });
-    }
-
-    const game = {
-        id: crypto.randomUUID(),
-        name: cleanText(name, 60),
-        category: cleanText(category, 40) || "Autre",
-        description: cleanText(description, 250),
-        cover: cleanText(cover, 1000),
-        html,
-        css: typeof css === "string" ? css : "",
-        js: typeof js === "string" ? js : "",
-        maintenance: false,
-        createdAt: new Date().toISOString()
-    };
-
-    database.games.push(game);
-    saveDatabase();
-
-    res.status(201).json({ success: true, game });
-});
-
-app.put("/api/admin/games/:id", checkOrigin, adminOnly, (req, res) => {
-    const game = database.games.find(item => item.id === req.params.id);
-
-    if (!game) return res.status(404).json({ error: "Jeu introuvable." });
-
-    const { name, html, css, js, cover, category, description } = req.body;
-
-    if (name !== undefined) game.name = cleanText(name, 60);
-    if (category !== undefined) game.category = cleanText(category, 40);
-    if (description !== undefined) game.description = cleanText(description, 250);
-
-    if (cover !== undefined) {
-        if (!validHttpUrl(cover)) {
-            return res.status(400).json({ error: "URL de couverture invalide." });
+        if (!body.title || typeof body.title !== "string") {
+            return res.status(400).json({
+                error: "Le nom du jeu est obligatoire."
+            });
         }
-        game.cover = cleanText(cover, 1000);
-    }
 
-    if (html !== undefined) {
-        if (typeof html !== "string" || !html.trim() || html.length > 500000) {
-            return res.status(400).json({ error: "Code HTML invalide." });
+        const game = {
+            id: crypto.randomUUID(),
+            title: body.title.trim().slice(0, 100),
+            description: body.description || "",
+            category: body.category || "Autre",
+            cover: body.cover || "",
+            html: body.html || "",
+            css: body.css || "",
+            js: body.js || "",
+            maintenance: Boolean(body.maintenance),
+            createdAt: new Date().toISOString()
+        };
+
+        database.games.push(game);
+        saveDatabase();
+
+        res.status(201).json({
+            success: true,
+            game
+        });
+    }
+);
+
+app.put(
+    "/api/admin/games/:id",
+    sameOrigin,
+    requireAdmin,
+    (req, res) => {
+        const game = database.games.find(
+            item => item.id === req.params.id
+        );
+
+        if (!game) {
+            return res.status(404).json({
+                error: "Jeu introuvable."
+            });
         }
-        game.html = html;
-    }
 
-    if (css !== undefined) {
-        if (typeof css !== "string" || css.length > 300000) {
-            return res.status(400).json({ error: "Code CSS invalide." });
+        const fields = [
+            "title",
+            "description",
+            "category",
+            "cover",
+            "html",
+            "css",
+            "js"
+        ];
+
+        for (const field of fields) {
+            if (typeof req.body[field] === "string") {
+                game[field] = req.body[field];
+            }
         }
-        game.css = css;
-    }
 
-    if (js !== undefined) {
-        if (typeof js !== "string" || js.length > 300000) {
-            return res.status(400).json({ error: "Code JavaScript invalide." });
+        if (typeof req.body.maintenance === "boolean") {
+            game.maintenance = req.body.maintenance;
         }
-        game.js = js;
+
+        game.updatedAt = new Date().toISOString();
+
+        saveDatabase();
+
+        res.json({
+            success: true,
+            game
+        });
     }
+);
 
-    saveDatabase();
-    res.json({ success: true });
-});
+app.patch(
+    "/api/admin/games/:id/maintenance",
+    sameOrigin,
+    requireAdmin,
+    (req, res) => {
+        const game = database.games.find(
+            item => item.id === req.params.id
+        );
 
-app.delete("/api/admin/games/:id", checkOrigin, adminOnly, (req, res) => {
-    const before = database.games.length;
-    database.games = database.games.filter(game => game.id !== req.params.id);
+        if (!game) {
+            return res.status(404).json({
+                error: "Jeu introuvable."
+            });
+        }
 
-    if (database.games.length === before) {
-        return res.status(404).json({ error: "Jeu introuvable." });
+        if (typeof req.body.maintenance !== "boolean") {
+            return res.status(400).json({
+                error: "Valeur invalide."
+            });
+        }
+
+        game.maintenance = req.body.maintenance;
+
+        saveDatabase();
+
+        res.json({
+            success: true,
+            game
+        });
     }
+);
 
-    saveDatabase();
-    res.json({ success: true });
-});
+app.delete(
+    "/api/admin/games/:id",
+    sameOrigin,
+    requireAdmin,
+    (req, res) => {
+        const oldLength = database.games.length;
 
-app.patch("/api/admin/games/:id/maintenance", checkOrigin, adminOnly, (req, res) => {
-    const game = database.games.find(item => item.id === req.params.id);
+        database.games = database.games.filter(
+            game => game.id !== req.params.id
+        );
 
-    if (!game) return res.status(404).json({ error: "Jeu introuvable." });
-    if (typeof req.body.maintenance !== "boolean") {
-        return res.status(400).json({ error: "Valeur de maintenance invalide." });
+        if (oldLength === database.games.length) {
+            return res.status(404).json({
+                error: "Jeu introuvable."
+            });
+        }
+
+        saveDatabase();
+
+        res.json({ success: true });
     }
+);
 
-    game.maintenance = req.body.maintenance;
-    saveDatabase();
+// ==========================================
+// ADMIN - ANNONCE
+// ==========================================
 
-    res.json({ success: true });
-});
+app.put(
+    "/api/admin/announcement",
+    sameOrigin,
+    requireAdmin,
+    (req, res) => {
+        if (typeof req.body.announcement !== "string") {
+            return res.status(400).json({
+                error: "Annonce invalide."
+            });
+        }
 
-// Annonce
-app.get("/api/announcement", (_req, res) => {
-    res.json({ announcement: database.announcement });
-});
+        database.announcement =
+            req.body.announcement.slice(0, 2000);
 
-app.put("/api/admin/announcement", checkOrigin, adminOnly, (req, res) => {
-    if (typeof req.body.announcement !== "string") {
-        return res.status(400).json({ error: "Annonce invalide." });
+        saveDatabase();
+
+        res.json({
+            success: true,
+            announcement: database.announcement
+        });
     }
+);
 
-    database.announcement = req.body.announcement.slice(0, 1000);
-    saveDatabase();
+// ==========================================
+// ADMIN - PUBLICITÉS
+// ==========================================
 
-    res.json({ success: true });
+app.get("/api/admin/ads", requireAdmin, (req, res) => {
+    res.json({ ads: database.ads });
 });
 
-// Publicités
-app.get("/api/admin/ads", adminOnly, (_req, res) => {
-    res.json(database.ads);
-});
+app.post(
+    "/api/admin/ads",
+    sameOrigin,
+    requireAdmin,
+    (req, res) => {
+        const body = req.body || {};
 
-app.post("/api/admin/ads", checkOrigin, adminOnly, (req, res) => {
-    const { title, text, image, link } = req.body;
+        if (!body.title || typeof body.title !== "string") {
+            return res.status(400).json({
+                error: "Le titre est obligatoire."
+            });
+        }
 
-    if (!cleanText(title, 80)) {
-        return res.status(400).json({ error: "Titre obligatoire." });
+        const ad = {
+            id: crypto.randomUUID(),
+            title: body.title.trim().slice(0, 100),
+            text: body.text || "",
+            image: body.image || "",
+            link: body.link || "",
+            createdAt: new Date().toISOString()
+        };
+
+        database.ads.push(ad);
+        saveDatabase();
+
+        res.status(201).json({
+            success: true,
+            ad
+        });
     }
+);
 
-    if (!validHttpUrl(image) || !validHttpUrl(link)) {
-        return res.status(400).json({ error: "URL invalide." });
+app.delete(
+    "/api/admin/ads/:id",
+    sameOrigin,
+    requireAdmin,
+    (req, res) => {
+        const oldLength = database.ads.length;
+
+        database.ads = database.ads.filter(
+            ad => ad.id !== req.params.id
+        );
+
+        if (oldLength === database.ads.length) {
+            return res.status(404).json({
+                error: "Publicité introuvable."
+            });
+        }
+
+        saveDatabase();
+
+        res.json({ success: true });
     }
+);
 
-    const ad = {
-        id: crypto.randomUUID(),
-        title: cleanText(title, 80),
-        text: cleanText(text, 300),
-        image: cleanText(image, 1000),
-        link: cleanText(link, 1000)
-    };
+// ==========================================
+// PAGES DU SITE
+// ==========================================
 
-    database.ads.push(ad);
-    saveDatabase();
-
-    res.status(201).json({ success: true, ad });
+app.get("/", (req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, "index.html"));
 });
 
-app.delete("/api/admin/ads/:id", checkOrigin, adminOnly, (req, res) => {
-    const before = database.ads.length;
-    database.ads = database.ads.filter(ad => ad.id !== req.params.id);
-
-    if (database.ads.length === before) {
-        return res.status(404).json({ error: "Publicité introuvable." });
-    }
-
-    saveDatabase();
-    res.json({ success: true });
+app.get("/admin", (req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, "admin.html"));
 });
 
-// Une publicité aléatoire.
-// Le compteur "tous les deux retours" sera géré côté navigateur.
-app.get("/api/ads/random", (_req, res) => {
-    if (!database.ads.length) return res.json(null);
+app.use(express.static(PUBLIC_DIR));
 
-    const ad = database.ads[Math.floor(Math.random() * database.ads.length)];
-    res.json(ad);
+app.use((req, res) => {
+    res.status(404).send("Page introuvable.");
 });
 
-// Salons multijoueurs existants
+// ==========================================
+// MULTIJOUEUR - SALONS
+// ==========================================
+
 const rooms = new Map();
+
+const ALLOWED_GAMES = new Set([
+    "boxing",
+    "slide",
+    "morpion"
+]);
 
 function makeCode() {
     const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
     let code;
 
     do {
-        code = Array.from({ length: 4 }, () =>
-            chars[Math.floor(Math.random() * chars.length)]
+        code = Array.from(
+            { length: 4 },
+            () => chars[crypto.randomInt(chars.length)]
         ).join("");
     } while (rooms.has(code));
 
     return code;
 }
 
-function roomPayload(room) {
-    return { game: room.game, players: room.players.map(p => p.name) };
+function cleanPlayerName(value, fallback) {
+    if (typeof value !== "string") return fallback;
+
+    const name = value
+        .trim()
+        .replace(/[<>]/g, "")
+        .slice(0, 16);
+
+    return name || fallback;
 }
 
-function winning(board) {
+function roomPayload(room) {
+    return {
+        game: room.game,
+        players: room.players.map(player => player.name)
+    };
+}
+
+function hasWinningLine(board) {
     const lines = [
-        [0,1,2], [3,4,5], [6,7,8],
-        [0,3,6], [1,4,7], [2,5,8],
-        [0,4,8], [2,4,6]
+        [0, 1, 2],
+        [3, 4, 5],
+        [6, 7, 8],
+        [0, 3, 6],
+        [1, 4, 7],
+        [2, 5, 8],
+        [0, 4, 8],
+        [2, 4, 6]
     ];
 
-    return lines.some(([a,b,c]) =>
-        board[a] && board[a] === board[b] && board[a] === board[c]
+    return lines.some(([a, b, c]) =>
+        board[a] &&
+        board[a] === board[b] &&
+        board[a] === board[c]
     );
 }
 
 io.on("connection", socket => {
-    socket.on("create-room", ({ game, name } = {}) => {
-        if (!["boxing", "slide", "morpion"].includes(game)) {
+
+    // CRÉER UN SALON
+    socket.on("create-room", (payload = {}) => {
+        const game = payload.game;
+
+        if (!ALLOWED_GAMES.has(game)) {
             return socket.emit("room-error", "Jeu inconnu.");
         }
 
@@ -413,7 +621,7 @@ io.on("connection", socket => {
             game,
             players: [{
                 id: socket.id,
-                name: cleanText(name, 16) || "Joueur 1"
+                name: cleanPlayerName(payload.name, "Joueur 1")
             }],
             board: Array(9).fill(null),
             turn: 0,
@@ -422,6 +630,7 @@ io.on("connection", socket => {
         };
 
         rooms.set(code, room);
+
         socket.join(code);
         socket.data.room = code;
         socket.data.playerIndex = 0;
@@ -429,44 +638,64 @@ io.on("connection", socket => {
         socket.emit("room-created", { code });
     });
 
-    socket.on("join-room", ({ code, name } = {}) => {
-        const room = rooms.get(String(code || "").toUpperCase());
+    // REJOINDRE UN SALON
+    socket.on("join-room", (payload = {}) => {
+        const code = typeof payload.code === "string"
+            ? payload.code.trim().toUpperCase()
+            : "";
 
-        if (!room) return socket.emit("room-error", "Code de salon introuvable.");
-        if (room.players.length >= 2) return socket.emit("room-error", "Ce salon est complet.");
+        const room = rooms.get(code);
+
+        if (!room) {
+            return socket.emit("room-error", "Salon introuvable.");
+        }
+
+        if (room.players.length >= 2) {
+            return socket.emit("room-error", "Salon complet.");
+        }
 
         room.players.push({
             id: socket.id,
-            name: cleanText(name, 16) || "Joueur 2"
+            name: cleanPlayerName(payload.name, "Joueur 2")
         });
 
-        socket.join(room.code);
-        socket.data.room = room.code;
+        socket.join(code);
+        socket.data.room = code;
         socket.data.playerIndex = 1;
 
         socket.emit("room-joined", roomPayload(room));
-        io.to(room.code).except(socket.id).emit("player-joined", roomPayload(room));
+
+        io.to(code)
+            .except(socket.id)
+            .emit("player-joined", roomPayload(room));
     });
 
-    socket.on("morpion-move", ({ index } = {}) => {
+    // MORPION EN LIGNE
+    socket.on("morpion-move", (payload = {}) => {
         const room = rooms.get(socket.data.room);
+        const index = payload.index;
 
-        if (!room || room.game !== "morpion" || room.resetTimer ||
-            !Number.isInteger(index) || index < 0 || index > 8) return;
+        if (!room || room.game !== "morpion") return;
+        if (room.resetTimer) return;
 
-        const player = socket.data.playerIndex;
+        if (!Number.isInteger(index) || index < 0 || index > 8) {
+            return;
+        }
 
-        if (player !== room.turn || room.board[index]) return;
+        const playerIndex = socket.data.playerIndex;
 
-        room.board[index] = player === 0 ? "X" : "O";
+        if (playerIndex !== room.turn) return;
+        if (room.board[index] !== null) return;
 
-        if (winning(room.board)) {
-            room.scores[player]++;
+        room.board[index] = playerIndex === 0 ? "X" : "O";
+
+        if (hasWinningLine(room.board)) {
+            room.scores[playerIndex]++;
 
             io.to(room.code).emit("morpion-result", {
                 board: room.board,
                 scores: room.scores,
-                message: `🏆 ${room.players[player].name} remporte cette manche !`
+                message: `${room.players[playerIndex].name} remporte la manche !`
             });
 
             room.resetTimer = setTimeout(() => {
@@ -511,26 +740,32 @@ io.on("connection", socket => {
         }
     });
 
+    // DÉCONNEXION
     socket.on("disconnect", () => {
         const code = socket.data.room;
         const room = rooms.get(code);
 
         if (!room) return;
 
+        if (room.resetTimer) {
+            clearTimeout(room.resetTimer);
+        }
+
         io.to(code).emit(
             "room-error",
-            "Un joueur a quitté le salon. Reviens à l’accueil pour recommencer."
+            "Un joueur a quitté le salon."
         );
 
-        if (room.resetTimer) clearTimeout(room.resetTimer);
         rooms.delete(code);
     });
 });
 
-app.get("/health", (_req, res) => res.json({ ok: true }));
-
-app.use(express.static(__dirname));
+// ==========================================
+// DÉMARRAGE
+// ==========================================
 
 server.listen(PORT, "0.0.0.0", () => {
     console.log(`Arcade-Zone lancé sur le port ${PORT}`);
+    console.log(`Dossier public : ${PUBLIC_DIR}`);
+    console.log(`Dossier données : ${DATA_DIR}`);
 });

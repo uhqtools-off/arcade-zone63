@@ -3,7 +3,7 @@
   "name": "arcade-zone",
   "version": "2.0.0",
   "private": true,
-  "description": "Arcade-Zone - site de jeux et salons multijoueurs",
+  "description": "Arcade-Zone",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"

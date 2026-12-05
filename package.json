@@ -1,14 +1,15 @@
+
 {
   "name": "arcade-zone",
   "version": "2.0.0",
   "private": true,
-  "description": "Arcade-Zone - plateforme de jeux",
+  "description": "Arcade Zone",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
-    "bcryptjs": "^3.0.2",
+    "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "express-session": "^1.18.2",
     "socket.io": "^4.8.1"

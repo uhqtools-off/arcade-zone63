@@ -1,0 +1,188 @@
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Arcade-Zone | Play Now</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+    <a class="logo" href="/">ARCADE<span>-ZONE</span></a>
+
+    <div class="search">
+        <span>⌕</span>
+        <input id="searchInput" type="text" placeholder="Rechercher un jeu...">
+    </div>
+
+    <button class="favorite-toggle" id="favoritesButton">♡ Favoris</button>
+</header>
+
+<div id="announcement" class="announcement hidden">
+    <span>📢</span>
+    <p id="announcementText"></p>
+</div>
+
+<main>
+    <section class="hero">
+        <div>
+            <span class="eyebrow">TA PROCHAINE PARTIE COMMENCE ICI</span>
+            <h1>PLAY<br><span>WITHOUT LIMITS.</span></h1>
+            <p>Découvre des jeux, défie tes amis et établis ton record.</p>
+            <a href="#games" class="primary-button">Explorer les jeux ↗</a>
+        </div>
+        <div class="hero-art">
+            <div class="hero-circle">AZ</div>
+            <div class="floating-game">🎮</div>
+            <div class="floating-star">✦</div>
+        </div>
+    </section>
+
+    <section class="category-section">
+        <div class="section-heading">
+            <div>
+                <span class="eyebrow">EXPLORATION</span>
+                <h2>Catégories</h2>
+            </div>
+        </div>
+
+        <div class="categories">
+            <button class="category active" data-category="all">Tous les jeux</button>
+            <button class="category" data-category="action">⚔️ Action</button>
+            <button class="category" data-category="sport">🥊 Sport</button>
+            <button class="category" data-category="strategie">♟️ Stratégie</button>
+            <button class="category" data-category="reflexion">🧠 Réflexion</button>
+        </div>
+    </section>
+
+    <section id="games" class="games-section">
+        <div class="section-heading">
+            <div>
+                <span class="eyebrow">LA SÉLECTION ARCADE-ZONE</span>
+                <h2 id="gamesTitle">Tous les jeux</h2>
+            </div>
+            <span id="gameCount" class="game-count"></span>
+        </div>
+
+        <div id="gameGrid" class="game-grid">
+            <div class="loading">Chargement des jeux...</div>
+        </div>
+    </section>
+</main>
+
+<div id="adOverlay" class="ad-overlay hidden">
+    <div class="ad-box">
+        <button id="closeAd" class="close-ad">✕</button>
+        <span class="eyebrow">PUBLICITÉ</span>
+        <h2 id="adTitle"></h2>
+        <img id="adImage" class="ad-image hidden" alt="">
+        <p id="adContent"></p>
+        <span class="ad-label">Publicité proposée par Arcade-Zone</span>
+    </div>
+</div>
+
+<footer>
+    <div class="logo">ARCADE<span>-ZONE</span></div>
+    <p>© 2026 Arcade-Zone. Tous droits réservés.</p>
+</footer>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="script.js"></script>
+</body>
+</html>
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Arcade-Zone | Play Now</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+    <a class="logo" href="/">ARCADE<span>-ZONE</span></a>
+
+    <div class="search">
+        <span>⌕</span>
+        <input id="searchInput" type="text" placeholder="Rechercher un jeu...">
+    </div>
+
+    <button class="favorite-toggle" id="favoritesButton">♡ Favoris</button>
+</header>
+
+<div id="announcement" class="announcement hidden">
+    <span>📢</span>
+    <p id="announcementText"></p>
+</div>
+
+<main>
+    <section class="hero">
+        <div>
+            <span class="eyebrow">TA PROCHAINE PARTIE COMMENCE ICI</span>
+            <h1>PLAY<br><span>WITHOUT LIMITS.</span></h1>
+            <p>Découvre des jeux, défie tes amis et établis ton record.</p>
+            <a href="#games" class="primary-button">Explorer les jeux ↗</a>
+        </div>
+        <div class="hero-art">
+            <div class="hero-circle">AZ</div>
+            <div class="floating-game">🎮</div>
+            <div class="floating-star">✦</div>
+        </div>
+    </section>
+
+    <section class="category-section">
+        <div class="section-heading">
+            <div>
+                <span class="eyebrow">EXPLORATION</span>
+                <h2>Catégories</h2>
+            </div>
+        </div>
+
+        <div class="categories">
+            <button class="category active" data-category="all">Tous les jeux</button>
+            <button class="category" data-category="action">⚔️ Action</button>
+            <button class="category" data-category="sport">🥊 Sport</button>
+            <button class="category" data-category="strategie">♟️ Stratégie</button>
+            <button class="category" data-category="reflexion">🧠 Réflexion</button>
+        </div>
+    </section>
+
+    <section id="games" class="games-section">
+        <div class="section-heading">
+            <div>
+                <span class="eyebrow">LA SÉLECTION ARCADE-ZONE</span>
+                <h2 id="gamesTitle">Tous les jeux</h2>
+            </div>
+            <span id="gameCount" class="game-count"></span>
+        </div>
+
+        <div id="gameGrid" class="game-grid">
+            <div class="loading">Chargement des jeux...</div>
+        </div>
+    </section>
+</main>
+
+<div id="adOverlay" class="ad-overlay hidden">
+    <div class="ad-box">
+        <button id="closeAd" class="close-ad">✕</button>
+        <span class="eyebrow">PUBLICITÉ</span>
+        <h2 id="adTitle"></h2>
+        <img id="adImage" class="ad-image hidden" alt="">
+        <p id="adContent"></p>
+        <span class="ad-label">Publicité proposée par Arcade-Zone</span>
+    </div>
+</div>
+
+<footer>
+    <div class="logo">ARCADE<span>-ZONE</span></div>
+    <p>© 2026 Arcade-Zone. Tous droits réservés.</p>
+</footer>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="script.js"></script>
+</body>
+</html>

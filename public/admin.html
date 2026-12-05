@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Arcade-Zone | Administration</title>
+    <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+    <div class="background"></div>
+
+    <main class="container">
+        <header class="topbar">
+            <a href="/" class="logo">ARCADE<span>-ZONE</span></a>
+            <a href="/" class="back">← Retour au site</a>
+        </header>
+
+        <section id="loginScreen" class="login-card">
+            <h1>Administration</h1>
+            <p>Connecte-toi pour gérer Arcade-Zone.</p>
+
+            <form id="loginForm">
+                <label for="password">Mot de passe administrateur</label>
+                <input id="password" type="password" placeholder="Mot de passe" required>
+                <button type="submit">Se connecter</button>
+                <p id="loginError" class="error"></p>
+            </form>
+        </section>
+
+        <section id="dashboard" hidden>
+            <div class="heading">
+                <div>
+                    <p class="eyebrow">ESPACE PRIVÉ</p>
+                    <h1>Dashboard</h1>
+                    <p>Gère les différents éléments de ton site.</p>
+                </div>
+                <button id="logoutBtn" class="secondary">Déconnexion</button>
+            </div>
+
+            <nav class="tabs">
+                <button class="tab active" data-tab="games">Jeux</button>
+                <button class="tab" data-tab="announcement">Annonce</button>
+                <button class="tab" data-tab="ads">Publicités</button>
+            </nav>
+
+            <section id="games" class="panel">
+                <div class="panel-heading">
+                    <h2>Gestion des jeux</h2>
+                    <button id="newGameBtn">+ Ajouter un jeu</button>
+                </div>
+
+                <div id="gameFormContainer" class="editor" hidden>
+                    <h3 id="gameFormTitle">Nouveau jeu</h3>
+
+                    <form id="gameForm">
+                        <input type="hidden" id="gameId">
+
+                        <label>Nom du jeu</label>
+                        <input id="gameName" required maxlength="60">
+
+                        <label>Catégorie</label>
+                        <select id="gameCategory">
+                            <option value="Action">Action</option>
+                            <option value="Réflexion">Réflexion</option>
+                            <option value="Sport">Sport</option>
+                            <option value="Multijoueur">Multijoueur</option>
+                            <option value="Autre">Autre</option>
+                        </select>
+
+                        <label>Description</label>
+                        <input id="gameDescription" maxlength="250">
+
+                        <label>URL de l'image de couverture (facultatif)</label>
+                        <input id="gameCover" type="url" placeholder="https://...">
+
+                        <label>Code HTML du jeu</label>
+                        <textarea id="gameHTML" rows="9" required placeholder="<!-- Ton jeu HTML -->"></textarea>
+
+                        <label>Code CSS (facultatif)</label>
+                        <textarea id="gameCSS" rows="6"></textarea>
+
+                        <label>Code JavaScript (facultatif)</label>
+                        <textarea id="gameJS" rows="8"></textarea>
+
+                        <div class="actions">
+                            <button type="submit">Enregistrer le jeu</button>
+                            <button type="button" id="cancelGameBtn" class="secondary">Annuler</button>
+                        </div>
+                        <p id="gameFormMessage"></p>
+                    </form>
+                </div>
+
+                <div id="gamesList" class="items-list"></div>
+            </section>
+
+            <section id="announcement" class="panel" hidden>
+                <h2>Annonce du site</h2>
+                <p>Ce message sera affiché sur la page d'accueil.</p>
+
+                <label>Message</label>
+                <textarea id="announcementText" rows="5" placeholder="Une annonce pour tes joueurs..."></textarea>
+
+                <button id="saveAnnouncementBtn">Publier l'annonce</button>
+                <p id="announcementMessage"></p>
+            </section>
+
+            <section id="ads" class="panel" hidden>
+                <h2>Gestion des publicités</h2>
+                <p>Une publicité sera affichée tous les deux retours de jeu.</p>
+
+                <div class="editor">
+                    <form id="adForm">
+                        <label>Titre de la publicité</label>
+                        <input id="adTitle" required maxlength="80">
+
+                        <label>Texte</label>
+                        <textarea id="adText" rows="3" maxlength="300"></textarea>
+
+                        <label>Image (URL facultative)</label>
+                        <input id="adImage" type="url" placeholder="https://...">
+
+                        <label>Lien (facultatif)</label>
+                        <input id="adLink" type="url" placeholder="https://...">
+
+                        <button type="submit">Ajouter la publicité</button>
+                    </form>
+                </div>
+
+                <div id="adsList" class="items-list"></div>
+            </section>
+        </section>
+    </main>
+
+    <script src="admin.js"></script>
+</body>
+</html>
